@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.Bundle
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.graphics.Typeface
 import android.media.MediaPlayer
 import android.net.Uri
@@ -35,49 +36,154 @@ class MainActivity : Activity() {
         buildScreen()
     }
 
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun rounded(color: Int, radius: Int = 20): GradientDrawable =
+        GradientDrawable().apply { setColor(color); cornerRadius = dp(radius).toFloat() }
+
+    private fun gradient(a: Int, b: Int, radius: Int = 26): GradientDrawable =
+        GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(a, b)).apply {
+            cornerRadius = dp(radius).toFloat()
+        }
+
+    private fun animateIn(view: View) {
+        view.alpha = 0f
+        view.translationY = dp(12).toFloat()
+        view.animate().alpha(1f).translationY(0f).setDuration(320).start()
+    }
+
     private fun buildScreen() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bg)
-            setPadding(20, 22, 20, 12)
+            setPadding(dp(20), dp(18), dp(20), dp(12))
+        }
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
         val brand = TextView(this).apply {
-            text = "PM  ♪"
+            text = "PM"
             textSize = 30f
-            setTextColor(cyan)
-            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+            letterSpacing = .04f
         }
-        root.addView(brand)
+        top.addView(brand)
+        val mark = TextView(this).apply {
+            text = "  ●"
+            textSize = 12f
+            setTextColor(cyan)
+        }
+        top.addView(mark)
+        val spacer = View(this)
+        top.addView(spacer, LinearLayout.LayoutParams(0, 1, 1f))
+        val alpha = TextView(this).apply {
+            text = "CLOSED ALPHA"
+            textSize = 9f
+            letterSpacing = .08f
+            setTextColor(cyan)
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            background = rounded(Color.rgb(17, 54, 83), 30)
+        }
+        top.addView(alpha)
+        root.addView(top)
         val subtitle = TextView(this).apply {
-            text = "ТВОЯ МУЗЫКА — ТВОИ ПРАВИЛА"
-            textSize = 10f
-            setTextColor(Color.LTGRAY)
-            setPadding(0, 2, 0, 18)
+            text = "ТВОЯ МУЗЫКА. ТВОЁ ПРОСТРАНСТВО."
+            textSize = 9f
+            letterSpacing = .12f
+            setTextColor(Color.rgb(133, 157, 196))
+            setPadding(0, dp(3), 0, dp(18))
         }
         root.addView(subtitle)
-        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        tabs.addView(actionButton("Онлайн-каталог") { showCatalog() }, LinearLayout.LayoutParams(0, -2, 1f))
-        tabs.addView(actionButton("Мои файлы") { openLocal() }, LinearLayout.LayoutParams(0, -2, 1f))
-        tabs.addView(actionButton("Избранное") { showFavorites() }, LinearLayout.LayoutParams(0, -2, 1f))
+
+        val tabs = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = rounded(Color.rgb(14, 25, 51), 18)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        val tabButtons = listOf(
+            actionButton("Обзор") { showHome() },
+            actionButton("Каталог") { showCatalog() },
+            actionButton("Файлы") { openLocal() }
+        )
+        tabButtons.forEachIndexed { index, button ->
+            button.background = if (index == 0) rounded(Color.rgb(39, 91, 190), 14) else rounded(Color.TRANSPARENT, 14)
+            button.textSize = 11f
+            val lp = LinearLayout.LayoutParams(0, dp(42), 1f)
+            lp.setMargins(dp(2), 0, dp(2), 0)
+            tabs.addView(button, lp)
+        }
         root.addView(tabs)
+
+        content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(8), 0, dp(16))
+        }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            addView(content)
+        }
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val playerCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = gradient(Color.rgb(24, 47, 91), Color.rgb(19, 30, 65), 22)
+        }
+        val playerTop = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val cover = TextView(this).apply {
+            text = "♫"
+            textSize = 23f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = gradient(Color.rgb(44, 131, 224), Color.rgb(113, 73, 203), 15)
+        }
+        playerTop.addView(cover, LinearLayout.LayoutParams(dp(48), dp(48)))
+        val info = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, 0, 0)
+        }
+        info.addView(TextView(this).apply {
+            text = "СЕЙЧАС ИГРАЕТ"
+            textSize = 8f
+            letterSpacing = .12f
+            setTextColor(cyan)
+        })
         nowPlaying = TextView(this).apply {
             text = currentTitle
-            textSize = 14f
+            textSize = 13f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
-            setBackgroundColor(panel)
-            setPadding(14, 14, 14, 14)
         }
-        val np = LinearLayout.LayoutParams(-1, -2)
-        np.topMargin = 18
-        root.addView(nowPlaying, np)
-        val controls = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        controls.addView(actionButton("▶ / ❚❚") { togglePlayback() })
-        controls.addView(actionButton("Остановить") { stopPlayback() })
-        root.addView(controls)
-        content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val scroll = ScrollView(this)
-        scroll.addView(content)
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        info.addView(nowPlaying)
+        playerTop.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
+        playerTop.addView(actionButton("Ⅱ") { togglePlayback() }.apply {
+            textSize = 18f
+            background = rounded(Color.rgb(48, 116, 255), 50)
+            minWidth = dp(46)
+            minHeight = dp(46)
+        })
+        playerCard.addView(playerTop)
+        val controls = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, 0)
+        }
+        val progress = View(this).apply { background = rounded(Color.rgb(65, 92, 139), 5) }
+        controls.addView(progress, LinearLayout.LayoutParams(0, dp(3), 1f))
+        val stop = actionButton("■") { stopPlayback() }.apply {
+            textSize = 13f
+            background = rounded(Color.TRANSPARENT, 12)
+            setTextColor(Color.rgb(180, 199, 230))
+        }
+        controls.addView(stop)
+        playerCard.addView(controls)
+        val playerLp = LinearLayout.LayoutParams(-1, -2)
+        playerLp.topMargin = dp(8)
+        root.addView(playerCard, playerLp)
         setContentView(root)
         showHome()
     }
@@ -87,18 +193,66 @@ class MainActivity : Activity() {
             text = label
             textSize = 11f
             isAllCaps = false
+            stateListAnimator = null
             setTextColor(Color.WHITE)
-            backgroundTintList = android.content.res.ColorStateList.valueOf(blue)
-            setOnClickListener { click() }
+            background = rounded(Color.rgb(35, 75, 145), 14)
+            setPadding(dp(8), 0, dp(8), 0)
+            setOnClickListener {
+                animate().scaleX(.96f).scaleY(.96f).setDuration(80).withEndAction {
+                    animate().scaleX(1f).scaleY(1f).setDuration(100).start()
+                }.start()
+                click()
+            }
         }
 
     private fun showHome() {
         content.removeAllViews()
-        addHeading("Привет! Это PM")
-        addText("Слушай музыку с телефона или ищи свободно распространяемые записи в онлайн-каталоге.")
-        addTile("☁ Онлайн-каталог", "Поиск аудио с открытой лицензией") { showCatalog() }
-        addTile("♫ Музыка на устройстве", "Открыть MP3, FLAC, WAV и другие файлы") { openLocal() }
-        addTile("♡ Избранное", "Треки, которые ты отметил") { showFavorites() }
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(22), dp(20), dp(20))
+            background = gradient(Color.rgb(34, 91, 174), Color.rgb(91, 61, 166), 26)
+        }
+        hero.addView(TextView(this).apply {
+            text = "PM MUSIC"
+            textSize = 9f
+            letterSpacing = .18f
+            setTextColor(Color.rgb(207, 228, 255))
+        })
+        hero.addView(TextView(this).apply {
+            text = "Звук твоего\nнастроения."
+            textSize = 29f
+            lineSpacing = dp(1).toFloat()
+            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            setPadding(0, dp(10), 0, dp(8))
+        })
+        hero.addView(TextView(this).apply {
+            text = "Открой каталог или включи музыку с устройства."
+            textSize = 12f
+            setTextColor(Color.rgb(225, 233, 255))
+        })
+        val heroLp = LinearLayout.LayoutParams(-1, -2)
+        heroLp.setMargins(0, dp(14), 0, dp(20))
+        content.addView(hero, heroLp)
+        animateIn(hero)
+
+        sectionTitle("ТВОЯ МУЗЫКА")
+        addTile("Онлайн-каталог", "Исследуй аудио из открытых источников", Color.rgb(25, 75, 123)) { showCatalog() }
+        addTile("Мои файлы", "Слушай музыку, сохранённую на устройстве", Color.rgb(65, 57, 123)) { openLocal() }
+        addTile("Избранное", "Треки, к которым хочется вернуться", Color.rgb(31, 91, 105)) { showFavorites() }
+        sectionTitle("PM ALPHA")
+        addText("Это ранняя версия PM. Мы постепенно добавляем аккаунты, синхронизацию и функции для артистов.")
+    }
+
+    private fun sectionTitle(label: String) {
+        content.addView(TextView(this).apply {
+            text = label
+            textSize = 9f
+            letterSpacing = .14f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(128, 157, 202))
+            setPadding(dp(2), dp(8), 0, dp(4))
+        })
     }
 
     private fun showCatalog() {
@@ -283,28 +437,60 @@ class MainActivity : Activity() {
         })
     }
 
-    private fun addTile(title: String, detail: String, click: () -> Unit) {
+    private fun addTile(title: String, detail: String, tint: Int = panel, click: () -> Unit) {
         val tile = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(16, 12, 16, 12)
-            setBackgroundColor(panel)
-            setOnClickListener { click() }
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = rounded(Color.rgb(17, 30, 59), 19)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                animate().alpha(.86f).setDuration(70).withEndAction {
+                    animate().alpha(1f).setDuration(110).start()
+                }.start()
+                click()
+            }
         }
-        tile.addView(TextView(this).apply {
+        val icon = TextView(this).apply {
+            text = when {
+                title.contains("каталог", true) -> "♫"
+                title.contains("файл", true) -> "▤"
+                title.contains("избран", true) -> "♡"
+                else -> "♪"
+            }
+            textSize = 21f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = rounded(tint, 14)
+        }
+        tile.addView(icon, LinearLayout.LayoutParams(dp(48), dp(48)))
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(13), 0, dp(8), 0)
+        }
+        texts.addView(TextView(this).apply {
             text = title
-            textSize = 16f
+            textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
         })
-        tile.addView(TextView(this).apply {
+        texts.addView(TextView(this).apply {
             text = detail
-            textSize = 12f
-            setTextColor(cyan)
-            setPadding(0, 4, 0, 0)
+            textSize = 11f
+            setTextColor(Color.rgb(151, 174, 211))
+            setPadding(0, dp(3), 0, 0)
+        })
+        tile.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
+        tile.addView(TextView(this).apply {
+            text = "›"
+            textSize = 25f
+            setTextColor(Color.rgb(124, 160, 220))
         })
         val lp = LinearLayout.LayoutParams(-1, -2)
-        lp.setMargins(0, 8, 0, 4)
+        lp.setMargins(0, dp(6), 0, dp(6))
         content.addView(tile, lp)
+        animateIn(tile)
     }
 
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
