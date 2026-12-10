@@ -1,6 +1,6 @@
 import sys, json
 from pathlib import Path
-from PySide6.QtCore import Qt, QUrl, QThread, Signal
+from PySide6.QtCore import Qt, QUrl, QThread, Signal, QPropertyAnimation, QEasingCurve
 from urllib.parse import urlencode, quote
 from urllib.request import Request, urlopen
 from PySide6.QtGui import QFont, QAction
@@ -27,6 +27,18 @@ QListWidget{border:0;} QListWidget::item{padding:10px;border-radius:8px;}
 QListWidget::item:selected,QListWidget::item:hover{background:#1a3454;}
 QSlider::groove:horizontal{height:5px;background:#30445f;border-radius:2px;}
 QSlider::handle:horizontal{background:#65bdff;width:12px;margin:-4px 0;border-radius:6px;}
+QMenuBar{background:#0b1424;color:#a9bdd9;padding:5px;}
+QMenuBar::item:selected,QMenu::item:selected{background:#1b3c63;color:white;}
+QMenu{background:#101d30;color:#eaf3ff;border:1px solid #29415f;padding:6px;}
+QToolTip{background:#132744;color:#f4f8ff;border:1px solid #42658e;padding:6px;}
+QScrollBar:vertical{background:#0b1424;width:8px;margin:3px;border-radius:4px;}
+QScrollBar::handle:vertical{background:#29486e;min-height:28px;border-radius:4px;}
+QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}
+QPushButton#primary:hover{background:#36a5ff;}
+QPushButton#round:hover{background:#29486e;border-color:#5a8ac0;}
+QLineEdit:focus{border:1px solid #65bdff;}
+QListWidget::item{margin:2px 3px;}
+QFrame#player{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #142743,stop:1 #111d30);border:1px solid #345477;}
 """
 class CatalogSearch(QThread):
     finished_tracks = Signal(list)
@@ -99,6 +111,17 @@ class PM(QMainWindow):
         for w in [self.fav,prev,self.playbtn,nxt]: controls.addWidget(w)
         controls.addWidget(self.bar,1); controls.addWidget(self.clock); p.addLayout(controls); c.addWidget(player)
         self.setStyleSheet(STYLE)
+        # A soft entrance animation keeps the desktop shell from appearing abruptly.
+        from PySide6.QtWidgets import QGraphicsOpacityEffect
+        effect = QGraphicsOpacityEffect(root)
+        root.setGraphicsEffect(effect)
+        effect.setOpacity(0.0)
+        self._intro = QPropertyAnimation(effect, b"opacity", self)
+        self._intro.setDuration(420)
+        self._intro.setStartValue(0.0)
+        self._intro.setEndValue(1.0)
+        self._intro.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._intro.start()
         menu=self.menuBar().addMenu("Файл"); a=QAction("Добавить музыку",self); a.triggered.connect(self.add); menu.addAction(a)
     def load(self):
         try:
