@@ -56,6 +56,7 @@ def init_db():
             expires_at INTEGER NOT NULL,
             created_at INTEGER NOT NULL
         )""")
+        c.execute("CREATE TABLE IF NOT EXISTS favorites (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, track_id TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(user_id,track_id))")
         c.execute("PRAGMA journal_mode=WAL")
 
 def password_hash(password: str, salt: bytes) -> str:
@@ -151,3 +152,28 @@ def logout(authorization: Optional[str] = Header(default=None), user=Depends(cur
 @app.get("/health")
 def health_check():
     return {"status": "ok", "service": "PM Account Server"}
+
+
+@app.get('/favorites')
+def get_favorites(user=Depends(current_user)):
+    with db() as c:
+        rows = c.execute('SELECT track_id,title,artist,created_at FROM favorites WHERE user_id=? ORDER BY created_at DESC', (user['id'],)).fetchall()
+    return {'favorites': [dict(row) for row in rows]}
+
+class FavoriteInput(BaseModel):
+    title: str = Field(min_length=1, max_length=500)
+    artist: str = Field(min_length=1, max_length=300)
+
+@app.put('/favorites/{track_id}')
+def put_favorite(track_id: str, data: FavoriteInput, user=Depends(current_user)):
+    if not track_id or len(track_id) > 500:
+        raise HTTPException(400, 'Invalid track id')
+    with db() as c:
+        c.execute('INSERT INTO favorites(user_id,track_id,title,artist,created_at) VALUES(?,?,?,?,?) ON CONFLICT(user_id,track_id) DO UPDATE SET title=excluded.title, artist=excluded.artist', (user['id'], track_id, data.title, data.artist, int(time.time())))
+    return {'ok': True}
+
+@app.delete('/favorites/{track_id}')
+def delete_favorite(track_id: str, user=Depends(current_user)):
+    with db() as c:
+        c.execute('DELETE FROM favorites WHERE user_id=? AND track_id=?', (user['id'], track_id))
+    return {'ok': True}
