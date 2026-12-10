@@ -1,6 +1,8 @@
 import sys, json
 from pathlib import Path
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import Qt, QUrl, QThread, Signal
+from urllib.parse import urlencode, quote
+from urllib.request import Request, urlopen
 from PySide6.QtGui import QFont, QAction
 from PySide6.QtWidgets import *
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
@@ -26,10 +28,38 @@ QListWidget::item:selected,QListWidget::item:hover{background:#1a3454;}
 QSlider::groove:horizontal{height:5px;background:#30445f;border-radius:2px;}
 QSlider::handle:horizontal{background:#65bdff;width:12px;margin:-4px 0;border-radius:6px;}
 """
+class CatalogSearch(QThread):
+    finished_tracks = Signal(list)
+    failed = Signal(str)
+    def __init__(self, query):
+        super().__init__(); self.query=query
+    def get_json(self, url):
+        req=Request(url, headers={"User-Agent":"PM-Music-Player/1.0"})
+        with urlopen(req, timeout=18) as r: return json.loads(r.read().decode("utf-8"))
+    def run(self):
+        try:
+            params={"q":f"mediatype:audio AND ({self.query})","fl[]":["identifier","title","creator"],"rows":15,"page":1,"output":"json"}
+            docs=self.get_json("https://archive.org/advancedsearch.php?"+urlencode(params,doseq=True)).get("response",{}).get("docs",[])
+            found=[]
+            for d in docs[:12]:
+                ident=d.get("identifier")
+                if not ident: continue
+                try:
+                    meta=self.get_json("https://archive.org/metadata/"+quote(ident,safe=""))
+                    license_url=str(meta.get("metadata",{}).get("licenseurl","")).lower()
+                    if not ("creativecommons.org" in license_url or "publicdomain" in license_url or "public domain" in license_url): continue
+                    audio=next((x for x in meta.get("files",[]) if str(x.get("name","")).lower().endswith(".mp3") and not x.get("private")),None)
+                    if not audio: continue
+                    filename=audio["name"]
+                    found.append({"title":str(d.get("title") or ident),"creator":str(d.get("creator") or "Неизвестный исполнитель"),"url":"https://archive.org/download/"+quote(ident,safe="")+"/"+quote(filename,safe="/"),"identifier":ident,"license":license_url})
+                except Exception: continue
+            self.finished_tracks.emit(found)
+        except Exception as e: self.failed.emit(str(e))
+
 class PM(QMainWindow):
     def __init__(self):
         super().__init__(); self.setWindowTitle("PM"); self.resize(1180,760); self.setMinimumSize(900,600)
-        self.tracks=[]; self.favs=set(); self.current=-1; self.mode="all"
+        self.tracks=[]; self.favs=set(); self.current=-1; self.mode="all"; self.online_results=[]; self.online_current=-1; self.catalog_worker=None
         self.player=QMediaPlayer(self); self.audio=QAudioOutput(self); self.player.setAudioOutput(self.audio); self.audio.setVolume(.7)
         self.player.positionChanged.connect(self.position); self.player.durationChanged.connect(self.duration)
         self.player.mediaStatusChanged.connect(self.status); self.player.playbackStateChanged.connect(self.state)
@@ -38,7 +68,7 @@ class PM(QMainWindow):
         root=QWidget(objectName="root"); self.setCentralWidget(root); outer=QHBoxLayout(root); outer.setContentsMargins(0,0,0,0); outer.setSpacing(0)
         side=QFrame(objectName="side"); side.setFixedWidth(215); s=QVBoxLayout(side); s.setContentsMargins(18,24,16,18)
         s.addWidget(QLabel("♫ PM",objectName="brand")); s.addSpacing(25); s.addWidget(QLabel("МЕНЮ",objectName="muted"))
-        for txt,mode in [("⌂  Главная","all"),("♡  Избранное","favorites")]:
+        for txt,mode in [("⌂  Главная","all"),("♡  Избранное","favorites"),("☁  Онлайн-каталог","online")]:
             b=QPushButton(txt); b.clicked.connect(lambda _,m=mode:self.set_mode(m)); s.addWidget(b)
         s.addSpacing(20); s.addWidget(QLabel("ТВОЯ КОЛЛЕКЦИЯ",objectName="muted")); s.addWidget(QLabel("Локальная музыка",objectName="muted")); s.addStretch()
         add=QPushButton("＋  Добавить музыку",objectName="primary"); add.clicked.connect(self.add); s.addWidget(add); outer.addWidget(side)
@@ -85,6 +115,12 @@ class PM(QMainWindow):
     def refresh(self):
         if not hasattr(self,"list"): return
         self.list.clear(); q=self.search.text().lower(); n=0
+        if self.mode=="online":
+            for i,t in enumerate(self.online_results):
+                label=t["title"]+" — "+t["creator"]+"  •  CC / Public Domain"
+                if q and q not in label.lower(): continue
+                item=QListWidgetItem("☁   "+label); item.setData(Qt.ItemDataRole.UserRole,("online",i)); self.list.addItem(item); n+=1
+            self.count.setText(str(n)+" онлайн-треков"); return
         for i,t in enumerate(self.tracks):
             name=Path(t["path"]).stem
             if self.mode=="favorites" and t["path"] not in self.favs: continue
@@ -92,16 +128,36 @@ class PM(QMainWindow):
             self.list.addItem(QListWidgetItem(("♫   "+name)+("   • EXPLICIT" if t.get("explicit") else "")+("   ♥" if t["path"] in self.favs else "")))
             self.list.item(self.list.count()-1).setData(Qt.ItemDataRole.UserRole,i); n+=1
         self.count.setText(f"{n} треков")
-    def set_mode(self,m): self.mode=m; self.refresh()
+    def set_mode(self,m):
+        self.mode=m
+        self.search.setPlaceholderText("Поиск в Internet Archive — Enter для загрузки…" if m=="online" else "Поиск трека или исполнителя…")
+        self.refresh()
+        if m=="online" and not self.online_results: self.search_online()
+    def search_online(self):
+        if self.mode!="online": return
+        q=self.search.text().strip() or "collection:opensource_audio"
+        self.count.setText("Ищем музыку с открытой лицензией…")
+        self.catalog_worker=CatalogSearch(q); self.catalog_worker.finished_tracks.connect(self.catalog_loaded); self.catalog_worker.failed.connect(lambda e:self.count.setText("Не удалось загрузить каталог: "+e)); self.catalog_worker.start()
+    def catalog_loaded(self, tracks):
+        self.online_results=tracks; self.refresh()
+        if not tracks: self.count.setText("Ничего не найдено. Попробуй другой запрос.")
     def play_selected(self):
         it=self.list.currentItem()
-        if it: self.play(it.data(Qt.ItemDataRole.UserRole))
+        if not it: return
+        data=it.data(Qt.ItemDataRole.UserRole)
+        if isinstance(data,tuple) and data[0]=="online": self.play_online(data[1])
+        else: self.play(data)
+    def play_online(self,i):
+        if not 0<=i<len(self.online_results): return
+        t=self.online_results[i]; self.online_current=i; self.current=-1
+        self.player.setSource(QUrl(t["url"])); self.player.play()
+        self.title.setText(t["title"]+" — "+t["creator"]); self.exp.setText("CC / PUBLIC DOMAIN"); self.fav.setText("♡")
     def play(self,i):
         if not 0<=i<len(self.tracks): return
         self.current=i; t=self.tracks[i]; self.player.setSource(QUrl.fromLocalFile(t["path"])); self.player.play()
         self.title.setText(Path(t["path"]).stem); self.exp.setText("EXPLICIT" if t.get("explicit") else ""); self.fav.setText("♥" if t["path"] in self.favs else "♡")
     def toggle(self):
-        if self.current<0: self.play_selected()
+        if self.current<0 and self.online_current<0: self.play_selected()
         elif self.player.playbackState()==QMediaPlayer.PlaybackState.PlayingState: self.player.pause()
         else: self.player.play()
     def state(self,s): self.playbtn.setText("Ⅱ" if s==QMediaPlayer.PlaybackState.PlayingState else "▶")
@@ -119,6 +175,9 @@ class PM(QMainWindow):
     def time(self,a,b):
         f=lambda x:f"{x//60000}:{(x//1000)%60:02d}"
         self.clock.setText(f"{f(a)} / {f(b)}")
-    def closeEvent(self,e): self.save(); self.player.stop(); e.accept()
+    def closeEvent(self,e):
+        self.save(); self.player.stop()
+        if self.catalog_worker and self.catalog_worker.isRunning(): self.catalog_worker.wait(1500)
+        e.accept()
 if __name__=="__main__":
     app=QApplication(sys.argv); app.setFont(QFont("Segoe UI",10)); w=PM(); w.show(); sys.exit(app.exec())
