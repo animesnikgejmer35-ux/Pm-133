@@ -221,7 +221,7 @@ class MainActivity : Activity() {
         hero.addView(TextView(this).apply {
             text = "Звук твоего\nнастроения."
             textSize = 29f
-            lineSpacing = dp(1).toFloat()
+            setLineSpacing(dp(1).toFloat(), 1.0f)
             typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
             setTextColor(Color.WHITE)
             setPadding(0, dp(10), 0, dp(8))
