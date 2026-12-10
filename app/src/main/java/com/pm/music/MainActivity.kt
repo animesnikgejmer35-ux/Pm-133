@@ -257,8 +257,8 @@ class MainActivity : Activity() {
 
     private fun showCatalog() {
         content.removeAllViews()
-        addHeading("Онлайн-каталог")
-        addText("Поиск по Internet Archive. Доступность воспроизведения зависит от лицензии и формата записи.")
+        addHeading("Открой свою волну")
+        addText("Больше открытой музыки: ищи по названию, исполнителю или выбери жанр.")
         search = EditText(this).apply {
             hint = "Название трека или исполнитель"
             setHintTextColor(Color.LTGRAY)
@@ -269,7 +269,19 @@ class MainActivity : Activity() {
         }
         content.addView(search, LinearLayout.LayoutParams(-1, -2))
         content.addView(actionButton("Найти музыку") { searchArchive(search.text.toString()) })
-        addText("Попробуй: jazz, ambient, rock, electronic")
+        sectionTitle("ЖАНРЫ И НАСТРОЕНИЯ")
+        val genres = listOf("Jazz", "Rock", "Electronic", "Hip hop", "Ambient", "Classical", "Soul", "Indie", "Blues", "Lo-fi", "Folk", "Punk")
+        genres.chunked(3).forEach { group ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            group.forEach { genre ->
+                val b = actionButton(genre) { search.setText(genre); searchArchive(genre) }
+                val lp = LinearLayout.LayoutParams(0, dp(42), 1f)
+                lp.setMargins(dp(3), dp(3), dp(3), dp(3))
+                row.addView(b, lp)
+            }
+            content.addView(row)
+        }
+        addText("Каталог показывает открытые аудиозаписи. Условия использования зависят от конкретного релиза.")
     }
 
     private fun searchArchive(query: String) {
@@ -278,7 +290,7 @@ class MainActivity : Activity() {
         thread {
             try {
                 val q = URLEncoder.encode("($query) AND mediatype:audio", "UTF-8")
-                val url = URL("https://archive.org/advancedsearch.php?q=$q&fl[]=identifier&fl[]=title&fl[]=creator&rows=20&page=1&output=json")
+                val url = URL("https://archive.org/advancedsearch.php?q=$q&fl[]=identifier&fl[]=title&fl[]=creator&rows=60&page=1&output=json")
                 val conn = url.openConnection() as HttpURLConnection
                 conn.connectTimeout = 12000
                 conn.readTimeout = 15000
@@ -297,15 +309,70 @@ class MainActivity : Activity() {
                     addHeading("Результаты поиска")
                     if (results.isEmpty()) addText("Ничего не найдено. Попробуй другой запрос.")
                     results.forEach { (id, title, creator) ->
-                        addTile(title, creator) {
-                            loadArchiveTrack(id, title)
-                        }
+                        addTile(title, creator) { showTrackCard(id, title, creator) }
                     }
                 }
             } catch (e: Exception) {
                 runOnUiThread { toast("Не удалось загрузить каталог. Проверь интернет.") }
             }
         }
+    }
+
+
+    private fun showTrackCard(identifier: String, title: String, artist: String) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(14))
+            background = rounded(Color.rgb(10, 19, 42), 24)
+        }
+        val palette = kotlin.math.abs(title.hashCode())
+        val first = Color.rgb(35 + palette % 45, 70 + palette % 55, 125 + palette % 80)
+        val second = Color.rgb(65 + palette % 90, 45 + palette % 65, 115 + palette % 90)
+        val cover = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = gradient(first, second, 22)
+            setPadding(dp(12), dp(24), dp(12), dp(24))
+        }
+        cover.addView(TextView(this).apply { text = "PM  /  RELEASE"; textSize = 9f; letterSpacing = .16f; setTextColor(Color.WHITE) })
+        cover.addView(TextView(this).apply { text = "♫"; textSize = 66f; gravity = Gravity.CENTER; setTextColor(Color.WHITE) })
+        cover.addView(TextView(this).apply { text = artist.uppercase(); textSize = 10f; letterSpacing = .12f; setTextColor(Color.WHITE) })
+        box.addView(cover, LinearLayout.LayoutParams(-1, dp(190)))
+        box.addView(TextView(this).apply { text = title; textSize = 21f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); setPadding(0, dp(14), 0, dp(2)) })
+        box.addView(TextView(this).apply { text = artist; textSize = 13f; setTextColor(Color.rgb(155, 179, 218)) })
+        val play = actionButton("▶  Слушать") { loadArchiveTrack(identifier, title) }
+        play.background = gradient(Color.rgb(34, 128, 237), Color.rgb(91, 73, 198), 18)
+        val playLp = LinearLayout.LayoutParams(-1, dp(46)); playLp.topMargin = dp(14); box.addView(play, playLp)
+        box.addView(TextView(this).apply { text = "ГРОМКОСТЬ"; textSize = 9f; letterSpacing = .14f; setTextColor(cyan); setPadding(0, dp(12), 0, 0) })
+        val volume = SeekBar(this).apply {
+            max = 100; progress = 75
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                    val v = value.coerceAtLeast(0) / 100f
+                    try { player?.setVolume(v, v) } catch (_: Exception) {}
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        }
+        box.addView(volume)
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val fav = actionButton(if (favorites.contains(identifier)) "♥ В избранном" else "♡ В избранное") {}
+        fav.setOnClickListener {
+            if (favorites.contains(identifier)) favorites.remove(identifier) else favorites.add(identifier)
+            fav.text = if (favorites.contains(identifier)) "♥ В избранном" else "♡ В избранное"
+        }
+        val lyrics = actionButton("Текст · Genius") {
+            val query = URLEncoder.encode(title + " " + artist, "UTF-8")
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://genius.com/search?q=" + query)))
+        }
+        val left = LinearLayout.LayoutParams(0, dp(44), 1f); left.setMargins(0, dp(8), dp(4), 0)
+        val right = LinearLayout.LayoutParams(0, dp(44), 1f); right.setMargins(dp(4), dp(8), 0, 0)
+        actions.addView(fav, left); actions.addView(lyrics, right); box.addView(actions)
+        val dialog = android.app.AlertDialog.Builder(this).setView(box).create()
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * .92).toInt(), -2)
     }
 
     private fun loadArchiveTrack(identifier: String, title: String) {
@@ -414,8 +481,8 @@ class MainActivity : Activity() {
     private fun showFavorites() {
         content.removeAllViews()
         addHeading("Избранное")
-        if (favorites.isEmpty()) addText("Пока пусто. Добавление треков в избранное появится в следующем обновлении.")
-        else favorites.forEach { addText(it) }
+        if (favorites.isEmpty()) addText("Пока пусто. Добавляй треки через карточку композиции.")
+        else favorites.forEach { id -> addTile(id, "Сохранённый трек") { showTrackCard(id, id, "Internet Archive") } }
     }
 
     private fun addHeading(text: String) {
